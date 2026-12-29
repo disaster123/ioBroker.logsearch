@@ -507,6 +507,48 @@ ${after} - info: host.a match info
         expect(result.cursor!.lineNumber).to.equal(1);
     });
 
+    it('recovers missed rotated entries when a replacement active file is larger than the cursor', async () => {
+        const active = path.join(tempDir, 'iobroker.current.log');
+        const ts = toLogTs(fixedNow);
+        await fs.writeFile(active, `${ts} - info: host.a before pause\n`);
+        const initial = await run({ now: fixedNow });
+        await fs.appendFile(active, `${ts} - info: host.a missed while hidden\n`);
+        const rotated = await fs.readFile(active);
+        await fs.rename(active, path.join(tempDir, 'old-file'));
+        await fs.writeFile(path.join(tempDir, 'iobroker.2026-05-27.log.gz'), zlib.gzipSync(rotated));
+        await fs.writeFile(active, `${ts} - info: host.a new active file with a much longer message\n`);
+
+        const recovered = await run({
+            now: fixedNow,
+            activeOnly: true,
+            recoverRotation: true,
+            cursor: initial.cursor!,
+        });
+        expect(recovered.resynced).to.equal(true);
+        expect(recovered.rows.map(row => row.message)).to.have.members([
+            'before pause',
+            'missed while hidden',
+            'new active file with a much longer message',
+        ]);
+        expect(recovered.cursor!.fileIdentity).not.to.equal(initial.cursor!.fileIdentity);
+    });
+
+    it('keeps the newest matches and stable ties in a large out-of-order log', async () => {
+        const entries = Array.from({ length: 2000 }, (_, index) => ({
+            time: fixedNow.getTime() - ((index * 37) % 97) * 1000,
+            index,
+        }));
+        await fs.writeFile(
+            path.join(tempDir, 'iobroker.current.log'),
+            entries.map(entry => `${toLogTs(new Date(entry.time))} - info: host.a row ${entry.index}\n`).join(''),
+        );
+        const result = await run({ now: fixedNow, maxRows: 100 });
+        const expected = entries.sort((a, b) => b.time - a.time || a.index - b.index).slice(0, 100);
+        expect(result.rows.map(row => row.message)).to.deep.equal(expected.map(entry => `row ${entry.index}`));
+        expect(result.truncated).to.equal(true);
+        expect(result.cursor!.lineNumber).to.equal(2000);
+    });
+
     it('should not use gzip files for activeOnly searches', async () => {
         const ts = toLogTs(new Date(fixedNow.getTime() - 5 * 60 * 1000));
         const gzBuffer = zlib.gzipSync(Buffer.from(`${ts} - info: host.gz archived`, 'utf8'));

@@ -1,4 +1,4 @@
-import { createReadStream, type Dirent } from 'node:fs';
+import { createReadStream, type Dirent, type Stats } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -131,13 +131,18 @@ export async function getActiveLogFile(location: LogLocation, entries?: Dirent[]
     return datedFiles[0]?.name || null;
 }
 
-function createCursor(file: string, stats: { size: number; mtimeMs: number } | null, lineNumber = 0): SearchCursor {
+function fileIdentity(stats: Stats): string {
+    return `${stats.dev}:${stats.ino}:${stats.birthtimeMs}`;
+}
+
+function createCursor(file: string, stats: Stats | null, lineNumber = 0): SearchCursor {
     return {
         file: file || '',
         byteOffset: stats ? stats.size : 0,
         lineNumber,
         size: stats ? stats.size : 0,
         mtimeMs: stats ? stats.mtimeMs : 0,
+        ...(stats ? { fileIdentity: fileIdentity(stats) } : {}),
     };
 }
 
@@ -145,12 +150,13 @@ function getRowTime(row: Pick<LogRow, 'ts'>): number {
     return new Date(row.ts.replace(' ', 'T')).getTime();
 }
 
-function cursorStartOffset(
-    cursor: Partial<SearchCursor> | undefined,
-    activeFile: string,
-    stats: { size: number },
-): number {
-    if (!cursor || typeof cursor !== 'object' || cursor.file !== activeFile) {
+function cursorStartOffset(cursor: Partial<SearchCursor> | undefined, activeFile: string, stats: Stats): number {
+    if (
+        !cursor ||
+        typeof cursor !== 'object' ||
+        cursor.file !== activeFile ||
+        (cursor.fileIdentity !== undefined && cursor.fileIdentity !== fileIdentity(stats))
+    ) {
         return 0;
     }
     const offset = Math.floor(Number(cursor.byteOffset));
@@ -165,28 +171,28 @@ function cursorLineNumber(cursor: Partial<SearchCursor> | undefined): number {
     return Number.isFinite(lineNumber) && lineNumber > 0 ? lineNumber : 0;
 }
 
-function matchesFilters(
+function matchingTimestamp(
     parsed: Omit<LogRow, 'rowId'> | null,
     context: FilterContext,
     fileDiagnostic: FileDiagnostic,
     addUnparsedSample: (line: string) => void,
     originalLine: string,
-): parsed is Omit<LogRow, 'rowId'> {
+): number | null {
     if (!parsed || !LOG_LEVELS.includes(parsed.level)) {
         fileDiagnostic.rejectedFormat += 1;
         addUnparsedSample(originalLine);
-        return false;
+        return null;
     }
     fileDiagnostic.parsed += 1;
 
     const tsMillis = getRowTime(parsed);
     if (Number.isNaN(tsMillis) || tsMillis < context.minTs || tsMillis > context.nowTs) {
         fileDiagnostic.rejectedTime += 1;
-        return false;
+        return null;
     }
     if (context.effectiveLevel !== 'all' && parsed.level !== context.effectiveLevel) {
         fileDiagnostic.rejectedLevel += 1;
-        return false;
+        return null;
     }
     if (
         context.searchNeedle &&
@@ -194,9 +200,9 @@ function matchesFilters(
         !parsed.raw.toLowerCase().includes(context.searchNeedle)
     ) {
         fileDiagnostic.rejectedText += 1;
-        return false;
+        return null;
     }
-    return true;
+    return tsMillis;
 }
 
 async function streamLogLines(
@@ -253,6 +259,7 @@ export async function searchLogs(options: SearchLogsOptions): Promise<SearchResu
         level = 'all',
         maxRows = 500,
         activeOnly = false,
+        recoverRotation = false,
         startNow = false,
         since,
         cursor,
@@ -367,23 +374,62 @@ export async function searchLogs(options: SearchLogsOptions): Promise<SearchResu
     let responseCursor: SearchCursor | null = since === undefined ? null : createCursor('', null);
 
     const context: FilterContext = { minTs, nowTs, effectiveLevel, searchNeedle };
-    const rows: LogRow[] = [];
+    // Keep only the best scanLimit rows in a min-heap. The oldest row (or the
+    // last encountered row on a timestamp tie) is the cheapest one to evict.
+    type RankedRow = { row: LogRow; timestamp: number; order: number };
+    const rows: RankedRow[] = [];
+    let nextOrder = 0;
+    const compare = (a: RankedRow, b: RankedRow): number => a.timestamp - b.timestamp || b.order - a.order;
     let truncated = false;
     let stopReason = 'eof';
 
-    const pushMatchedRow = (row: LogRow): void => {
-        rows.push(row);
-        if (rows.length > scanLimit) {
-            rows.sort((a, b) => getRowTime(b) - getRowTime(a));
-            rows.length = scanLimit;
-            truncated = true;
+    const pushMatchedRow = (row: LogRow, timestamp: number): void => {
+        const candidate: RankedRow = { row, timestamp, order: nextOrder++ };
+        if (rows.length < scanLimit) {
+            let index = rows.length;
+            rows.push(candidate);
+            while (index > 0) {
+                const parent = Math.floor((index - 1) / 2);
+                if (compare(rows[parent], candidate) <= 0) {
+                    break;
+                }
+                rows[index] = rows[parent];
+                index = parent;
+            }
+            rows[index] = candidate;
+            return;
         }
+
+        truncated = true;
+        if (compare(candidate, rows[0]) <= 0) {
+            return;
+        }
+        let index = 0;
+        while (index * 2 + 1 < rows.length) {
+            let child = index * 2 + 1;
+            if (child + 1 < rows.length && compare(rows[child + 1], rows[child]) < 0) {
+                child += 1;
+            }
+            if (compare(candidate, rows[child]) <= 0) {
+                break;
+            }
+            rows[index] = rows[child];
+            index = child;
+        }
+        rows[index] = candidate;
     };
 
     if (activeOnly) {
         if (!activeFile) {
             emitDiagnostics();
-            return { ok: true, rows: [], total: 0, truncated: false, cursor: responseCursor };
+            return {
+                ok: true,
+                rows: [],
+                total: 0,
+                truncated: false,
+                // Keep the previous cursor until a new active file appears after rotation.
+                cursor: recoverRotation && cursor?.file ? null : responseCursor,
+            };
         }
 
         const fullPath = join(logDirectory, activeFile);
@@ -397,6 +443,20 @@ export async function searchLogs(options: SearchLogsOptions): Promise<SearchResu
 
         const snapshotSize = snapshotStats.size;
         const startOffset = cursorStartOffset(cursor, activeFile, snapshotStats);
+        if (
+            recoverRotation &&
+            cursor &&
+            (cursor.file !== activeFile ||
+                (cursor.fileIdentity !== undefined && cursor.fileIdentity !== fileIdentity(snapshotStats)) ||
+                !Number.isFinite(cursor.byteOffset) ||
+                Number(cursor.byteOffset) < 0 ||
+                Number(cursor.byteOffset) > snapshotSize)
+        ) {
+            // A paused or disconnected client may have missed entries now in rotated files.
+            // Rebuild its result using the original filters rather than merging different file identities.
+            const recovered = await searchLogs({ ...options, activeOnly: false });
+            return 'rows' in recovered ? { ...recovered, resynced: true } : recovered;
+        }
         const initialLineNumber = startOffset > 0 ? cursorLineNumber(cursor) : 0;
         if (debug) {
             debug(
@@ -430,11 +490,12 @@ export async function searchLogs(options: SearchLogsOptions): Promise<SearchResu
                         return;
                     }
                     const parsed = parseLogLine(line);
-                    if (!matchesFilters(parsed, context, fileDiagnostic, addUnparsedSample, line)) {
+                    const timestamp = matchingTimestamp(parsed, context, fileDiagnostic, addUnparsedSample, line);
+                    if (timestamp === null || !parsed) {
                         return;
                     }
                     fileDiagnostic.matched += 1;
-                    pushMatchedRow({ ...parsed, rowId: `${activeFile}:${lineNumber}` });
+                    pushMatchedRow({ ...parsed, rowId: `${activeFile}:${lineNumber}` }, timestamp);
                 },
                 snapshotSize - 1,
             );
@@ -481,7 +542,7 @@ export async function searchLogs(options: SearchLogsOptions): Promise<SearchResu
 
         let activeFileLineNumber = 0;
         let activeFileWasRead = false;
-        let activeSnapshotStats: { size: number; mtimeMs: number } | null = null;
+        let activeSnapshotStats: Stats | null = null;
         if (activeFile) {
             try {
                 activeSnapshotStats = await stat(join(logDirectory, activeFile));
@@ -507,11 +568,12 @@ export async function searchLogs(options: SearchLogsOptions): Promise<SearchResu
                             return;
                         }
                         const parsed = parseLogLine(line);
-                        if (!matchesFilters(parsed, context, fileDiagnostic, addUnparsedSample, line)) {
+                        const timestamp = matchingTimestamp(parsed, context, fileDiagnostic, addUnparsedSample, line);
+                        if (timestamp === null || !parsed) {
                             return;
                         }
                         fileDiagnostic.matched += 1;
-                        pushMatchedRow({ ...parsed, rowId: `${name}:${fileDiagnostic.lines}` });
+                        pushMatchedRow({ ...parsed, rowId: `${name}:${fileDiagnostic.lines}` }, timestamp);
                     },
                     snapshotEndOffset,
                 );
@@ -551,12 +613,12 @@ export async function searchLogs(options: SearchLogsOptions): Promise<SearchResu
         }
     }
 
-    rows.sort((a, b) => getRowTime(b) - getRowTime(a));
+    rows.sort((a, b) => compare(b, a));
 
     if (rows.length > normalizedMaxRows) {
         truncated = true;
     }
-    const limitedRows = rows.slice(0, normalizedMaxRows);
+    const limitedRows = rows.slice(0, normalizedMaxRows).map(entry => entry.row);
 
     emitDiagnostics();
     emitDoneDiagnostics(limitedRows.length, rows.length, truncated, stopReason);

@@ -286,6 +286,46 @@ describe('LogSearchTab new entries and export', () => {
         expect(tab.state.searchText).to.equal('needle');
     });
 
+    it('pauses background polling and catches up incrementally when visible again', async () => {
+        const document = { visibilityState: 'visible' };
+        const sendTo = sinon.stub().resolves({ ok: true, rows: [], cursor });
+        tab = createTab(sendTo, { document });
+        tab.onSearch();
+        await clock.tickAsync(0);
+        expect(sendTo.callCount).to.equal(1);
+
+        document.visibilityState = 'hidden';
+        tab.handleResumeEvent();
+        await clock.tickAsync(60000);
+        expect(sendTo.callCount).to.equal(1);
+        expect(tab.state.autoUpdateActive).to.equal(false);
+
+        document.visibilityState = 'visible';
+        tab.handleResumeEvent();
+        await clock.tickAsync(0);
+        expect(sendTo.callCount).to.equal(2);
+        expect(sendTo.lastCall.args[1]).to.include({ activeOnly: true, recoverRotation: true, cursor });
+        expect(tab.state.autoUpdateActive).to.equal(true);
+
+        await clock.tickAsync(5000);
+        expect(sendTo.callCount).to.equal(3);
+        expect(sendTo.lastCall.args[1].activeOnly).to.equal(true);
+    });
+
+    it('replaces stale rows on a rotation recovery instead of merging duplicate file positions', async () => {
+        const oldRow = { rowId: 'current:1', message: 'before rotation' };
+        const newRow = { rowId: 'current:1', message: 'after rotation' };
+        const sendTo = sinon.stub().resolves({ ok: true, rows: [oldRow], cursor, truncated: true });
+        tab = createTab(sendTo);
+        tab.onSearch();
+        await clock.tickAsync(0);
+        sendTo.resolves({ ok: true, rows: [newRow], cursor, resynced: true, truncated: false });
+
+        await tab.runAutoUpdate();
+        expect(tab.state.rows).to.deep.equal([newRow]);
+        expect(tab.state.truncated).to.equal(false);
+    });
+
     it('ignores an old in-flight poll after switching back to history', async () => {
         let finishPoll: (value: any) => void = () => {
             throw new Error('Poll was not started');

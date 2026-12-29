@@ -26,8 +26,6 @@ import { LEVEL_FILTERS, type LevelFilter, type LogInfoResponse, type LogRow, typ
 
 const DEBOUNCE_MS = 700;
 const AUTO_UPDATE_MS = 5000;
-const AUTO_UPDATE_RESUME_GAP_MS = 20000;
-const RESUME_RESYNC_THROTTLE_MS = 1000;
 
 /** Shared look of the two panels: subtle border instead of a hard-to-see elevation. */
 const panel = (theme: IobTheme): Record<string, any> => ({
@@ -279,9 +277,6 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
     private autoUpdateTimer: ReturnType<typeof setInterval> | null = null;
     private autoUpdateInFlight = false;
     private autoUpdateRequestToken = 0;
-    private lastAutoUpdateTickAt: number | null = null;
-    private lastResumeResyncAt = 0;
-    private resumeResyncPending = false;
     private unmounted = false;
 
     constructor(props: LogSearchTabProps) {
@@ -310,29 +305,23 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
         window.addEventListener('pageshow', this.handleResumeEvent);
         window.addEventListener('online', this.handleResumeEvent);
         // searching before the socket and the instance are up would only produce an error
-        if (this.props.socketReady) {
+        if (this.props.socketReady && document.visibilityState !== 'hidden') {
             void this.initializeSearch();
         }
     }
 
     componentDidUpdate(prevProps: LogSearchTabProps): void {
         if (prevProps.socketReady === true && this.props.socketReady === false) {
-            this.resumeResyncPending = true;
             this.stopAutoUpdate(true);
-            this.invalidateSearchRequest();
+            if (this.searchInFlight) {
+                this.invalidateSearchRequest();
+                this.pendingSearch = true;
+            }
             return;
         }
 
         if (prevProps.socketReady === false && this.props.socketReady === true) {
-            if (!this.state.hasSearched) {
-                // the connection became usable - run the initial search now
-                void this.initializeSearch();
-                return;
-            }
-            if (this.resumeResyncPending || this.isAutoUpdateStale()) {
-                this.resumeResyncPending = false;
-                this.resyncAfterResume();
-            }
+            this.resyncAfterResume();
         }
     }
 
@@ -344,7 +333,6 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
         window.removeEventListener('online', this.handleResumeEvent);
         this.clearSearchDebounce();
         this.stopAutoUpdate(true);
-        this.resumeResyncPending = false;
         this.invalidateSearchRequest();
     }
 
@@ -375,7 +363,6 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
             clearInterval(this.autoUpdateTimer);
             this.autoUpdateTimer = null;
         }
-        this.lastAutoUpdateTickAt = null;
         if (invalidateInFlight) {
             this.invalidateAutoUpdateRequest();
         }
@@ -386,20 +373,17 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
 
     startAutoUpdate(): void {
         this.stopAutoUpdate();
-        if (this.unmounted || !this.state.cursor) {
+        if (this.unmounted || !this.state.cursor || !this.isSocketReady() || document.visibilityState === 'hidden') {
             return;
         }
-        this.lastAutoUpdateTickAt = Date.now();
+        // Browser timer throttling is not evidence that the file cursor is invalid.
         this.autoUpdateTimer = setInterval(() => this.handleAutoUpdateTick(), AUTO_UPDATE_MS);
         this.setState({ autoUpdateActive: true });
     }
 
     handleAutoUpdateTick = (): void => {
-        const now = Date.now();
-        const lastTickAt = this.lastAutoUpdateTickAt;
-        this.lastAutoUpdateTickAt = now;
-        if (lastTickAt && now - lastTickAt > AUTO_UPDATE_RESUME_GAP_MS) {
-            this.resyncAfterResume();
+        if (document.visibilityState === 'hidden') {
+            this.stopAutoUpdate();
             return;
         }
         void this.runAutoUpdate();
@@ -409,58 +393,47 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
         return this.props.socketReady !== false;
     }
 
-    isAutoUpdateStale(now = Date.now()): boolean {
-        return !!this.lastAutoUpdateTickAt && now - this.lastAutoUpdateTickAt > AUTO_UPDATE_RESUME_GAP_MS;
-    }
-
-    handleResumeEvent = (event?: Event): void => {
-        if (this.unmounted || !this.state.hasSearched) {
+    handleResumeEvent = (): void => {
+        if (this.unmounted) {
             return;
         }
         if (document.visibilityState === 'hidden') {
+            this.stopAutoUpdate();
             return;
         }
-        if (!this.isSocketReady()) {
-            this.resumeResyncPending = true;
-            return;
-        }
-
-        const now = Date.now();
-        const autoUpdateStale = this.isAutoUpdateStale(now);
-        if (event?.type === 'online' && autoUpdateStale) {
-            this.resumeResyncPending = true;
-        }
-        if (!autoUpdateStale) {
-            return;
-        }
-        if (now - this.lastResumeResyncAt < RESUME_RESYNC_THROTTLE_MS) {
-            return;
-        }
-        this.lastResumeResyncAt = now;
         this.resyncAfterResume();
     };
 
     resyncAfterResume(): void {
-        if (this.unmounted || !this.state.hasSearched) {
+        if (
+            this.unmounted ||
+            document.visibilityState === 'hidden' ||
+            !this.isSocketReady() ||
+            this.searchInFlight ||
+            this.searchDebounceTimer
+        ) {
             return;
         }
-        if (!this.isSocketReady()) {
-            this.resumeResyncPending = true;
+        if (this.pendingSearch) {
+            void this.runSearch();
             return;
         }
-        if (this.searchInFlight) {
-            this.invalidateSearchRequest();
+        if (!this.state.hasSearched) {
+            void this.initializeSearch();
+            return;
         }
-        this.resumeResyncPending = true;
-        this.clearSearchDebounce();
-        this.stopAutoUpdate(true);
-        this.pendingSearch = true;
-        void this.runSearch();
+        if (!this.state.cursor || this.autoUpdateTimer) {
+            return;
+        }
+        this.startAutoUpdate();
+        void this.runAutoUpdate();
     }
 
     runAutoUpdate = async (): Promise<void> => {
         if (
             this.unmounted ||
+            document.visibilityState === 'hidden' ||
+            !this.isSocketReady() ||
             this.searchInFlight ||
             this.pendingSearch ||
             this.autoUpdateInFlight ||
@@ -479,6 +452,7 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
             level: this.state.level,
             maxRows,
             activeOnly: true,
+            recoverRotation: true,
             cursor: this.state.cursor,
             since: this.state.since,
         };
@@ -495,10 +469,10 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
             ) {
                 const responseRows: LogRow[] = Array.isArray(response?.rows) ? response.rows : [];
                 this.setState(state => ({
-                    rows: mergeAutoUpdateRows(state.rows, responseRows, maxRows),
-                    truncated: state.truncated || !!response?.truncated,
+                    rows: response?.resynced ? responseRows : mergeAutoUpdateRows(state.rows, responseRows, maxRows),
+                    truncated: response?.resynced ? !!response?.truncated : state.truncated || !!response?.truncated,
                     cursor: response?.cursor || state.cursor,
-                    autoUpdateActive: true,
+                    autoUpdateActive: !!this.autoUpdateTimer && document.visibilityState !== 'hidden',
                 }));
             }
         } catch {
@@ -520,7 +494,7 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
     }
 
     runSearch = async (): Promise<void> => {
-        if (this.unmounted) {
+        if (this.unmounted || document.visibilityState === 'hidden' || !this.isSocketReady()) {
             return;
         }
         if (this.searchInFlight) {
@@ -562,9 +536,6 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
                 requestToken === this.searchRequestToken &&
                 currentGeneration === this.searchGeneration
             ) {
-                if (!this.pendingSearch) {
-                    this.resumeResyncPending = false;
-                }
                 this.setState(
                     {
                         rows: Array.isArray(response?.rows) ? response.rows : [],
@@ -608,7 +579,12 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
 
     /** Restore the latest saved query before the first search shown in a newly opened tab. */
     private initializeSearch = async (): Promise<void> => {
-        if (this.initialSearchStarted || this.unmounted || !this.isSocketReady()) {
+        if (
+            this.initialSearchStarted ||
+            this.unmounted ||
+            !this.isSocketReady() ||
+            document.visibilityState === 'hidden'
+        ) {
             return;
         }
         this.initialSearchStarted = true;
@@ -697,7 +673,6 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
         this.clearSearchDebounce();
         this.stopAutoUpdate(true);
         this.invalidateSearchRequest();
-        this.resumeResyncPending = false;
         this.setState({ onlyNew, since: null, rows: [], truncated: false, cursor: null, error: '' }, () =>
             this.onSearch(),
         );
@@ -732,7 +707,6 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
         this.searchTextEdited = false;
         this.clearSearchDebounce();
         this.stopAutoUpdate(true);
-        this.resumeResyncPending = false;
         if (this.searchInFlight) {
             this.invalidateSearchRequest();
         } else {
@@ -759,7 +733,6 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
             this.searchTextEdited = true;
         }
         this.stopAutoUpdate(true);
-        this.resumeResyncPending = false;
         if (this.searchInFlight) {
             this.invalidateSearchRequest();
         } else {
