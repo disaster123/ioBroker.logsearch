@@ -164,7 +164,13 @@ describe('LogSearchTab new entries and export', () => {
     it('searches a history selection immediately, preserving filters and From now', async () => {
         const sendTo = sinon.stub().resolves({ ok: true, rows: [], cursor, entries: ['chosen'] });
         tab = createTab(sendTo);
-        Object.assign(tab.state, { onlyNew: true, since: 123, hours: 24, level: 'warn', maxRows: 100 });
+        Object.assign(tab.state, {
+            onlyNew: true,
+            since: 123,
+            range: { mode: 'recent', hours: 24 },
+            level: 'warn',
+            maxRows: 100,
+        });
         tab.onFieldChange('searchText', 'unfinished');
         tab.selectSearch('chosen');
         await clock.tickAsync(1000);

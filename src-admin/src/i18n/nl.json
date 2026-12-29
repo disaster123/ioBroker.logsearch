@@ -32,5 +32,22 @@
     "Only new entries": "Alleen nieuwe regels",
     "Export .txt": "Exporteren als .txt",
     "Download the displayed log rows as a text file": "Download de weergegeven logregels als tekstbestand",
-    "Starting from now requires an updated logsearch adapter. Please restart the adapter.": "De functie ‘Vanaf nu’ vereist een bijgewerkte logsearch-adapter. Start de adapter opnieuw."
+    "Starting from now requires an updated logsearch adapter. Please restart the adapter.": "De functie ‘Vanaf nu’ vereist een bijgewerkte logsearch-adapter. Start de adapter opnieuw.",
+    "Instances": "Instanties",
+    "Find instance": "Instantie zoeken",
+    "All": "Alle",
+    "Clear selection": "Selectie wissen",
+    "Time range": "Periode",
+    "Last X hours": "Laatste X uur",
+    "Relative": "Relatief",
+    "Date & time": "Datum en tijd",
+    "Last %s h": "Laatste %s uur",
+    "%s h to %s h ago": "%s tot %s uur geleden",
+    "From": "Van",
+    "To": "Tot",
+    "From (hours ago)": "Van (uur geleden)",
+    "To (hours ago)": "Tot (uur geleden)",
+    "Invalid time range": "Ongeldige periode",
+    "Apply": "Toepassen",
+    "Cancel": "Annuleren"
 }

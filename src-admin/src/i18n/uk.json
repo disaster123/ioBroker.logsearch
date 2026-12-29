@@ -32,5 +32,22 @@
     "Only new entries": "Лише нові записи",
     "Export .txt": "Експорт .txt",
     "Download the displayed log rows as a text file": "Завантажити відображені рядки журналу як текстовий файл",
-    "Starting from now requires an updated logsearch adapter. Please restart the adapter.": "Для режиму «Відтепер» потрібен оновлений адаптер logsearch. Перезапустіть адаптер."
+    "Starting from now requires an updated logsearch adapter. Please restart the adapter.": "Для режиму «Відтепер» потрібен оновлений адаптер logsearch. Перезапустіть адаптер.",
+    "Instances": "Екземпляри",
+    "Find instance": "Знайти екземпляр",
+    "All": "Усі",
+    "Clear selection": "Очистити вибір",
+    "Time range": "Період",
+    "Last X hours": "Останні X годин",
+    "Relative": "Відносний",
+    "Date & time": "Дата й час",
+    "Last %s h": "Останні %s год",
+    "%s h to %s h ago": "Від %s до %s год тому",
+    "From": "З",
+    "To": "До",
+    "From (hours ago)": "З (годин тому)",
+    "To (hours ago)": "До (годин тому)",
+    "Invalid time range": "Неправильний період",
+    "Apply": "Застосувати",
+    "Cancel": "Скасувати"
 }

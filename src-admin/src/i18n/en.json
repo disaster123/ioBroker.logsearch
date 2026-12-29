@@ -32,5 +32,22 @@
     "Only new entries": "Only new entries",
     "Export .txt": "Export .txt",
     "Download the displayed log rows as a text file": "Download the displayed log rows as a text file",
-    "Starting from now requires an updated logsearch adapter. Please restart the adapter.": "Starting from now requires an updated logsearch adapter. Please restart the adapter."
+    "Starting from now requires an updated logsearch adapter. Please restart the adapter.": "Starting from now requires an updated logsearch adapter. Please restart the adapter.",
+    "Instances": "Instances",
+    "Find instance": "Find instance",
+    "All": "All",
+    "Clear selection": "Clear selection",
+    "Time range": "Time range",
+    "Last X hours": "Last X hours",
+    "Relative": "Relative",
+    "Date & time": "Date & time",
+    "Last %s h": "Last %s h",
+    "%s h to %s h ago": "%s h to %s h ago",
+    "From": "From",
+    "To": "To",
+    "From (hours ago)": "From (hours ago)",
+    "To (hours ago)": "To (hours ago)",
+    "Invalid time range": "Invalid time range",
+    "Apply": "Apply",
+    "Cancel": "Cancel"
 }

@@ -32,5 +32,22 @@
     "Only new entries": "Только новые записи",
     "Export .txt": "Экспорт .txt",
     "Download the displayed log rows as a text file": "Скачать отображаемые строки журнала как текстовый файл",
-    "Starting from now requires an updated logsearch adapter. Please restart the adapter.": "Для режима «С этого момента» требуется обновлённый адаптер logsearch. Перезапустите адаптер."
+    "Starting from now requires an updated logsearch adapter. Please restart the adapter.": "Для режима «С этого момента» требуется обновлённый адаптер logsearch. Перезапустите адаптер.",
+    "Instances": "Экземпляры",
+    "Find instance": "Найти экземпляр",
+    "All": "Все",
+    "Clear selection": "Снять выделение",
+    "Time range": "Период",
+    "Last X hours": "Последние X часов",
+    "Relative": "Относительный",
+    "Date & time": "Дата и время",
+    "Last %s h": "Последние %s ч",
+    "%s h to %s h ago": "От %s до %s ч назад",
+    "From": "С",
+    "To": "По",
+    "From (hours ago)": "С (часов назад)",
+    "To (hours ago)": "По (часов назад)",
+    "Invalid time range": "Неверный период",
+    "Apply": "Применить",
+    "Cancel": "Отмена"
 }
