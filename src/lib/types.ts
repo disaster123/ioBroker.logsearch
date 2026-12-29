@@ -32,6 +32,8 @@ export interface SearchCursor {
     size: number;
     /** File modification time at the time the cursor was created. */
     mtimeMs: number;
+    /** Identity of the physical file, to detect replacement even if the new file is larger. */
+    fileIdentity?: string;
 }
 
 /** Where the ioBroker log files are and how they are named. */
@@ -61,6 +63,8 @@ export interface SearchLogsOptions {
     includeGzip?: boolean;
     /** Whether only newly appended active-log lines should be read. */
     activeOnly?: boolean;
+    /** Recover the complete filtered result if the previous active file rotated. */
+    recoverRotation?: boolean;
     /** Return an empty result and a cursor at the current end of the log ("From now"). */
     startNow?: boolean;
     /** Only include timestamps after this server-side Unix timestamp in milliseconds. */
@@ -85,6 +89,8 @@ export interface SearchResult {
     cursor: SearchCursor | null;
     /** Server time the "From now" boundary was set to, only answered to `startNow`. */
     since?: number;
+    /** This poll rebuilt the full result because its cursor was invalid. */
+    resynced?: boolean;
 }
 
 export interface SearchError {
@@ -128,6 +134,7 @@ export interface SearchLogsMessage {
     level?: unknown;
     maxRows?: unknown;
     activeOnly?: unknown;
+    recoverRotation?: unknown;
     startNow?: unknown;
     since?: unknown;
     cursor?: unknown;

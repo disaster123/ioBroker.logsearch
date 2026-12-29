@@ -87,6 +87,7 @@ export function buildSearchOptions(
             lineNumber: Number(raw.lineNumber),
             size: Number(raw.size),
             mtimeMs: Number(raw.mtimeMs),
+            ...(typeof raw.fileIdentity === 'string' ? { fileIdentity: raw.fileIdentity } : {}),
         };
     }
 
@@ -98,6 +99,7 @@ export function buildSearchOptions(
         maxRows: toNumber(payload.maxRows, toNumber(config.defaultMaxRows, DEFAULT_MAX_ROWS)),
         includeGzip: true,
         activeOnly: payload.activeOnly === true,
+        recoverRotation: payload.recoverRotation === true,
         startNow: payload.startNow === true,
         // invalid values are passed on on purpose: the search rejects them instead of showing old entries
         since: payload.since === undefined || payload.since === null ? undefined : Number(payload.since),

@@ -21,6 +21,7 @@ export interface SearchCursor {
     lineNumber: number;
     size: number;
     mtimeMs: number;
+    fileIdentity?: string;
 }
 
 export interface SearchResponse {
@@ -29,6 +30,7 @@ export interface SearchResponse {
     total?: number;
     truncated?: boolean;
     cursor?: SearchCursor | null;
+    resynced?: boolean;
     error?: string;
 }
 
@@ -48,5 +50,6 @@ export interface SearchRequest {
     level: LevelFilter;
     maxRows: number;
     activeOnly?: boolean;
+    recoverRotation?: boolean;
     cursor?: SearchCursor | null;
 }

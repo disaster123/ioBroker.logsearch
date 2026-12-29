@@ -13,8 +13,8 @@ Search ioBroker log files directly in the Admin interface by time range, level, 
 - Transparently reads gzip-compressed historical logs.
 - Filters by a case-insensitive text fragment and the levels `error`, `warn`, `info`, `debug`, or `silly`.
 - Limits the result count and clearly indicates truncated results.
-- Refreshes the active log every five seconds after a search.
-- Resynchronizes after the browser tab, network connection, or Admin socket resumes.
+- Refreshes the active log every five seconds while the browser tab is visible; pauses updates in the background.
+- Catches up incrementally when the tab or connection resumes, rebuilding the filtered result if log rotation invalidates the cursor.
 - Keeps duplicate physical log lines as separate results.
 - Toggles the **From now** view to show only new matching entries or return to log history.
 - Exports the displayed log rows as a UTF-8 `.txt` file.
