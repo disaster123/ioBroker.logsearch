@@ -97,6 +97,9 @@ async function getActiveLogFile(location, entries) {
     datedFiles.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
     return datedFiles[0]?.name || null;
 }
+function fileIdentity(stats) {
+    return `${stats.dev}:${stats.ino}:${stats.birthtimeMs}`;
+}
 function createCursor(file, stats, lineNumber = 0) {
     return {
         file: file || '',
@@ -104,13 +107,17 @@ function createCursor(file, stats, lineNumber = 0) {
         lineNumber,
         size: stats ? stats.size : 0,
         mtimeMs: stats ? stats.mtimeMs : 0,
+        ...(stats ? { fileIdentity: fileIdentity(stats) } : {}),
     };
 }
 function getRowTime(row) {
     return new Date(row.ts.replace(' ', 'T')).getTime();
 }
 function cursorStartOffset(cursor, activeFile, stats) {
-    if (!cursor || typeof cursor !== 'object' || cursor.file !== activeFile) {
+    if (!cursor ||
+        typeof cursor !== 'object' ||
+        cursor.file !== activeFile ||
+        (cursor.fileIdentity !== undefined && cursor.fileIdentity !== fileIdentity(stats))) {
         return 0;
     }
     const offset = Math.floor(Number(cursor.byteOffset));
@@ -123,29 +130,29 @@ function cursorLineNumber(cursor) {
     const lineNumber = Math.floor(Number(cursor?.lineNumber));
     return Number.isFinite(lineNumber) && lineNumber > 0 ? lineNumber : 0;
 }
-function matchesFilters(parsed, context, fileDiagnostic, addUnparsedSample, originalLine) {
+function matchingTimestamp(parsed, context, fileDiagnostic, addUnparsedSample, originalLine) {
     if (!parsed || !types_1.LOG_LEVELS.includes(parsed.level)) {
         fileDiagnostic.rejectedFormat += 1;
         addUnparsedSample(originalLine);
-        return false;
+        return null;
     }
     fileDiagnostic.parsed += 1;
     const tsMillis = getRowTime(parsed);
     if (Number.isNaN(tsMillis) || tsMillis < context.minTs || tsMillis > context.nowTs) {
         fileDiagnostic.rejectedTime += 1;
-        return false;
+        return null;
     }
     if (context.effectiveLevel !== 'all' && parsed.level !== context.effectiveLevel) {
         fileDiagnostic.rejectedLevel += 1;
-        return false;
+        return null;
     }
     if (context.searchNeedle &&
         !parsed.rawPlain.toLowerCase().includes(context.searchNeedle) &&
         !parsed.raw.toLowerCase().includes(context.searchNeedle)) {
         fileDiagnostic.rejectedText += 1;
-        return false;
+        return null;
     }
-    return true;
+    return tsMillis;
 }
 async function streamLogLines(filePath, isGzip, startOffset, onLine, endOffset) {
     const hasStartOffset = Number.isFinite(startOffset) && startOffset > 0;
@@ -184,7 +191,7 @@ async function streamLogLines(filePath, isGzip, startOffset, onLine, endOffset) 
  */
 async function searchLogs(options) {
     const startedAt = Date.now();
-    const { location, searchText = '', hours = 6, level = 'all', maxRows = 500, activeOnly = false, startNow = false, since, cursor, now, debugLog, } = options;
+    const { location, searchText = '', hours = 6, level = 'all', maxRows = 500, activeOnly = false, recoverRotation = false, startNow = false, since, cursor, now, debugLog, } = options;
     const logDirectory = location?.directory;
     if (!logDirectory || typeof logDirectory !== 'string') {
         return { ok: false, error: 'Invalid logDirectory' };
@@ -270,20 +277,55 @@ async function searchLogs(options) {
     let responseCursor = since === undefined ? null : createCursor('', null);
     const context = { minTs, nowTs, effectiveLevel, searchNeedle };
     const rows = [];
+    let nextOrder = 0;
+    const compare = (a, b) => a.timestamp - b.timestamp || b.order - a.order;
     let truncated = false;
     let stopReason = 'eof';
-    const pushMatchedRow = (row) => {
-        rows.push(row);
-        if (rows.length > scanLimit) {
-            rows.sort((a, b) => getRowTime(b) - getRowTime(a));
-            rows.length = scanLimit;
-            truncated = true;
+    const pushMatchedRow = (row, timestamp) => {
+        const candidate = { row, timestamp, order: nextOrder++ };
+        if (rows.length < scanLimit) {
+            let index = rows.length;
+            rows.push(candidate);
+            while (index > 0) {
+                const parent = Math.floor((index - 1) / 2);
+                if (compare(rows[parent], candidate) <= 0) {
+                    break;
+                }
+                rows[index] = rows[parent];
+                index = parent;
+            }
+            rows[index] = candidate;
+            return;
         }
+        truncated = true;
+        if (compare(candidate, rows[0]) <= 0) {
+            return;
+        }
+        let index = 0;
+        while (index * 2 + 1 < rows.length) {
+            let child = index * 2 + 1;
+            if (child + 1 < rows.length && compare(rows[child + 1], rows[child]) < 0) {
+                child += 1;
+            }
+            if (compare(candidate, rows[child]) <= 0) {
+                break;
+            }
+            rows[index] = rows[child];
+            index = child;
+        }
+        rows[index] = candidate;
     };
     if (activeOnly) {
         if (!activeFile) {
             emitDiagnostics();
-            return { ok: true, rows: [], total: 0, truncated: false, cursor: responseCursor };
+            return {
+                ok: true,
+                rows: [],
+                total: 0,
+                truncated: false,
+                // Keep the previous cursor until a new active file appears after rotation.
+                cursor: recoverRotation && cursor?.file ? null : responseCursor,
+            };
         }
         const fullPath = (0, node_path_1.join)(logDirectory, activeFile);
         let snapshotStats;
@@ -296,6 +338,18 @@ async function searchLogs(options) {
         }
         const snapshotSize = snapshotStats.size;
         const startOffset = cursorStartOffset(cursor, activeFile, snapshotStats);
+        if (recoverRotation &&
+            cursor &&
+            (cursor.file !== activeFile ||
+                (cursor.fileIdentity !== undefined && cursor.fileIdentity !== fileIdentity(snapshotStats)) ||
+                !Number.isFinite(cursor.byteOffset) ||
+                Number(cursor.byteOffset) < 0 ||
+                Number(cursor.byteOffset) > snapshotSize)) {
+            // A paused or disconnected client may have missed entries now in rotated files.
+            // Rebuild its result using the original filters rather than merging different file identities.
+            const recovered = await searchLogs({ ...options, activeOnly: false });
+            return 'rows' in recovered ? { ...recovered, resynced: true } : recovered;
+        }
         const initialLineNumber = startOffset > 0 ? cursorLineNumber(cursor) : 0;
         if (debug) {
             debug(`Log search active cursor: start_offset=${startOffset}, snapshot_size=${snapshotSize}, cursor_offset=${Number(cursor?.byteOffset) || 0}`);
@@ -322,11 +376,12 @@ async function searchLogs(options) {
                     return;
                 }
                 const parsed = parseLogLine(line);
-                if (!matchesFilters(parsed, context, fileDiagnostic, addUnparsedSample, line)) {
+                const timestamp = matchingTimestamp(parsed, context, fileDiagnostic, addUnparsedSample, line);
+                if (timestamp === null || !parsed) {
                     return;
                 }
                 fileDiagnostic.matched += 1;
-                pushMatchedRow({ ...parsed, rowId: `${activeFile}:${lineNumber}` });
+                pushMatchedRow({ ...parsed, rowId: `${activeFile}:${lineNumber}` }, timestamp);
             }, snapshotSize - 1);
         }
         catch {
@@ -388,11 +443,12 @@ async function searchLogs(options) {
                         return;
                     }
                     const parsed = parseLogLine(line);
-                    if (!matchesFilters(parsed, context, fileDiagnostic, addUnparsedSample, line)) {
+                    const timestamp = matchingTimestamp(parsed, context, fileDiagnostic, addUnparsedSample, line);
+                    if (timestamp === null || !parsed) {
                         return;
                     }
                     fileDiagnostic.matched += 1;
-                    pushMatchedRow({ ...parsed, rowId: `${name}:${fileDiagnostic.lines}` });
+                    pushMatchedRow({ ...parsed, rowId: `${name}:${fileDiagnostic.lines}` }, timestamp);
                 }, snapshotEndOffset);
             }
             catch {
@@ -424,11 +480,11 @@ async function searchLogs(options) {
             }
         }
     }
-    rows.sort((a, b) => getRowTime(b) - getRowTime(a));
+    rows.sort((a, b) => compare(b, a));
     if (rows.length > normalizedMaxRows) {
         truncated = true;
     }
-    const limitedRows = rows.slice(0, normalizedMaxRows);
+    const limitedRows = rows.slice(0, normalizedMaxRows).map(entry => entry.row);
     emitDiagnostics();
     emitDoneDiagnostics(limitedRows.length, rows.length, truncated, stopReason);
     return {
