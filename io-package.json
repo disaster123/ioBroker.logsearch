@@ -1,8 +1,21 @@
 {
     "common": {
         "name": "logsearch",
-        "version": "1.0.3",
+        "version": "1.1.0",
         "news": {
+            "1.1.0": {
+                "en": "Filter logs by instance and relative or fixed time range. Live updates pause in hidden tabs to reduce CPU usage.",
+                "de": "Logs nach Instanz und relativem oder festem Zeitraum filtern. Live-Updates pausieren in ausgeblendeten Tabs, um die CPU-Last zu senken.",
+                "ru": "Фильтрация журналов по экземпляру и относительному или заданному периоду. В фоновых вкладках обновления приостанавливаются для снижения нагрузки на процессор.",
+                "pt": "Filtre os registos por instância e por intervalo de tempo relativo ou fixo. As atualizações em segundo plano são pausadas para reduzir o uso da CPU.",
+                "nl": "Filter logs op instantie en een relatieve of vaste periode. Live-updates pauzeren in verborgen tabbladen om het CPU-gebruik te verlagen.",
+                "fr": "Filtrez les journaux par instance et par période relative ou fixe. Les mises à jour sont suspendues dans les onglets masqués pour réduire la charge du processeur.",
+                "it": "Filtra i log per istanza e per intervallo di tempo relativo o fisso. Gli aggiornamenti si interrompono nelle schede nascoste per ridurre il carico della CPU.",
+                "es": "Filtra los registros por instancia y por intervalo de tiempo relativo o fijo. Las actualizaciones se pausan en pestañas ocultas para reducir el uso de CPU.",
+                "pl": "Filtruj logi według instancji oraz względnego lub stałego zakresu czasu. W ukrytych kartach aktualizacje są wstrzymywane, aby zmniejszyć obciążenie procesora.",
+                "uk": "Фільтруйте журнали за екземпляром і відносним або фіксованим періодом. У прихованих вкладках оновлення призупиняються для зменшення навантаження на процесор.",
+                "zh-cn": "支持按实例及相对或固定时间范围筛选日志。隐藏的标签页会暂停实时更新，以降低 CPU 占用率。"
+            },
             "1.0.3": {
                 "en": "Refresh the adapter icon, update dependencies, and improve Dependabot auto-merge compatibility.",
                 "de": "Adapter-Logo erneuert, Abhängigkeiten aktualisiert und Dependabot-Auto-Merge-Kompatibilität verbessert.",
@@ -80,19 +93,6 @@
                 "pl": "Dodano automatyczne wykrywanie lokalizacji dzienników, przeniesiono adapter na TypeScript i interfejs Admin na Vite oraz poprawiono wybór ścieżki i kompilację interfejsu.",
                 "uk": "Додано автоматичне визначення розташування журналів, адаптер переведено на TypeScript, інтерфейс Admin — на Vite; виправлено вибір шляху журналів і збирання інтерфейсу.",
                 "zh-cn": "自动检测日志位置，将适配器迁移至 TypeScript、管理界面迁移至 Vite，并修复日志路径选择和管理界面构建问题。"
-            },
-            "0.0.3": {
-                "en": "Add a toggleable new-log view and export displayed log lines as a text file.",
-                "de": "Umschaltbare Ansicht für neue Logeinträge und Export der angezeigten Logzeilen als Textdatei hinzugefügt.",
-                "ru": "Добавлены переключаемый режим просмотра новых записей журнала и экспорт отображаемых строк журнала в текстовый файл.",
-                "pt": "Adicionados um modo alternável para exibir novas entradas de log e a exportação das linhas exibidas como arquivo de texto.",
-                "nl": "Een schakelbare weergave voor nieuwe logregels en export van de weergegeven logregels als tekstbestand toegevoegd.",
-                "fr": "Ajout d’un mode commutable pour les nouvelles entrées du journal et de l’exportation des lignes affichées dans un fichier texte.",
-                "it": "Aggiunta una vista attivabile per le nuove voci di registro e l’esportazione delle righe visualizzate in un file di testo.",
-                "es": "Se añadió una vista conmutable para las nuevas entradas del registro y la exportación de las líneas mostradas como archivo de texto.",
-                "pl": "Dodano przełączany widok nowych wpisów dziennika oraz eksport wyświetlanych wierszy do pliku tekstowego.",
-                "uk": "Додано перемиканий режим перегляду нових записів журналу та експорт відображених рядків журналу в текстовий файл.",
-                "zh-cn": "添加可切换的新日志视图，并支持将显示的日志行导出为文本文件。"
             }
         },
         "titleLang": {
