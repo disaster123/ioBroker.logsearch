@@ -7,6 +7,7 @@ import {
     CircularProgress,
     FormControl,
     InputLabel,
+    InputAdornment,
     MenuItem,
     Paper,
     Select,
@@ -20,9 +21,12 @@ import {
     alpha,
 } from '@mui/material';
 
+import SearchIcon from '@mui/icons-material/Search';
 import { I18n, InfoBox, TabContainer, TabContent, TabHeader, type IobTheme } from '@iobroker/gui-components';
 
 import { LEVEL_FILTERS, type LevelFilter, type LogInfoResponse, type LogRow, type SearchCursor } from '../types';
+
+import { InstanceFilter, TimeFilter, type TimeRange } from './SearchFilters';
 
 const DEBOUNCE_MS = 700;
 const AUTO_UPDATE_MS = 5000;
@@ -38,6 +42,7 @@ const panel = (theme: IobTheme): Record<string, any> => ({
 const styles: Record<string, any> = {
     searchPanel: (theme: IobTheme) => ({
         ...panel(theme),
+        containerType: 'inline-size',
         padding: theme.spacing(1.25, 1.5),
         marginBottom: theme.spacing(1),
         width: '100%',
@@ -47,21 +52,22 @@ const styles: Record<string, any> = {
     }),
     controlsGrid: (theme: IobTheme) => ({
         display: 'grid',
-        gridTemplateColumns: 'minmax(320px, 1fr) minmax(90px, 110px) minmax(120px, 140px) minmax(110px, 130px)',
-        gap: theme.spacing(1),
+        gridTemplateColumns: 'minmax(0, 1fr) 158px 202px 98px 104px',
+        gap: theme.spacing(1.5, 1),
         alignItems: 'center',
-        [theme.breakpoints.down('md')]: {
-            gridTemplateColumns: 'minmax(260px, 1fr) repeat(3, minmax(96px, 1fr))',
+        '@container (max-width: 830px)': {
+            gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.3fr) 98px 104px',
         },
-        [theme.breakpoints.down('sm')]: {
-            gridTemplateColumns: '1fr 1fr',
+        '@container (max-width: 600px)': {
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
         },
     }),
-    searchField: (theme: IobTheme) => ({
-        [theme.breakpoints.down('sm')]: {
+    searchField: {
+        minWidth: 0,
+        '@container (max-width: 830px)': {
             gridColumn: '1 / -1',
         },
-    }),
+    },
     actionsRow: (theme: IobTheme) => ({
         display: 'flex',
         justifyContent: 'space-between',
@@ -242,6 +248,7 @@ export interface LogSearchTabProps {
     socketReady: boolean;
     /** True when the instance is alive. */
     alive: boolean;
+    loadInstances: () => Promise<string[]>;
     sendTo: (command: string, message: unknown) => Promise<any>;
     logInfo: LogInfoResponse | null;
 }
@@ -249,7 +256,8 @@ export interface LogSearchTabProps {
 interface LogSearchTabState {
     searchHistory: string[];
     searchText: string;
-    hours: number | string;
+    range: TimeRange;
+    sources: string[];
     level: LevelFilter;
     maxRows: number | string;
     loading: boolean;
@@ -284,7 +292,8 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
         this.state = {
             searchHistory: [],
             searchText: '',
-            hours: props.defaultHours || 72,
+            range: { mode: 'recent', hours: props.defaultHours || 72 },
+            sources: [],
             level: 'all',
             maxRows: props.defaultMaxRows || 500,
             loading: false,
@@ -371,9 +380,30 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
         }
     }
 
+    private searchFilters(): { sources: string[]; hours?: number; endHours?: number; fromMs?: number; toMs?: number } {
+        const { range, sources, onlyNew } = this.state;
+        if (range.mode === 'fixed') {
+            return onlyNew
+                ? { sources, hours: this.props.defaultHours }
+                : { sources, fromMs: range.fromMs, toMs: range.toMs };
+        }
+        return { sources, hours: range.hours, endHours: !onlyNew && range.mode === 'relative' ? range.endHours : 0 };
+    }
+
+    private isLiveRange(): boolean {
+        const { range, onlyNew } = this.state;
+        return onlyNew || (range.mode !== 'fixed' && (range.mode !== 'relative' || range.endHours === 0));
+    }
+
     startAutoUpdate(): void {
         this.stopAutoUpdate();
-        if (this.unmounted || !this.state.cursor || !this.isSocketReady() || document.visibilityState === 'hidden') {
+        if (
+            !this.isLiveRange() ||
+            this.unmounted ||
+            !this.state.cursor ||
+            !this.isSocketReady() ||
+            document.visibilityState === 'hidden'
+        ) {
             return;
         }
         // Browser timer throttling is not evidence that the file cursor is invalid.
@@ -422,7 +452,7 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
             void this.initializeSearch();
             return;
         }
-        if (!this.state.cursor || this.autoUpdateTimer) {
+        if (!this.isLiveRange() || !this.state.cursor || this.autoUpdateTimer) {
             return;
         }
         this.startAutoUpdate();
@@ -431,6 +461,7 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
 
     runAutoUpdate = async (): Promise<void> => {
         if (
+            !this.isLiveRange() ||
             this.unmounted ||
             document.visibilityState === 'hidden' ||
             !this.isSocketReady() ||
@@ -448,7 +479,7 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
         const maxRows = getNumberOrDefault(this.state.maxRows, 500);
         const payload = {
             searchText: this.state.searchText,
-            hours: getNumberOrDefault(this.state.hours, 72),
+            ...this.searchFilters(),
             level: this.state.level,
             maxRows,
             activeOnly: true,
@@ -512,7 +543,7 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
         const currentGeneration = ++this.searchGeneration;
         const payload = {
             searchText: this.state.searchText,
-            hours: getNumberOrDefault(this.state.hours, 72),
+            ...this.searchFilters(),
             level: this.state.level,
             maxRows: getNumberOrDefault(this.state.maxRows, 500),
             // the first search in "From now" mode only asks the adapter for the boundary
@@ -728,7 +759,10 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
         );
     }
 
-    onFieldChange = (field: 'searchText' | 'hours' | 'level' | 'maxRows', value: string): void => {
+    onFieldChange = <K extends 'searchText' | 'range' | 'sources' | 'level' | 'maxRows'>(
+        field: K,
+        value: LogSearchTabState[K],
+    ): void => {
         if (field === 'searchText') {
             this.searchTextEdited = true;
         }
@@ -738,7 +772,7 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
         } else {
             this.searchGeneration += 1;
         }
-        this.setState({ [field]: value } as unknown as LogSearchTabState, () => this.queueDebouncedSearch());
+        this.setState({ [field]: value } as Pick<LogSearchTabState, K>, () => this.queueDebouncedSearch());
     };
 
     renderFilters(): React.JSX.Element {
@@ -771,7 +805,18 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
                         renderInput={params => (
                             <TextField
                                 {...params}
-                                variant="standard"
+                                slotProps={{
+                                    ...params.slotProps,
+                                    input: {
+                                        ...params.slotProps.input,
+                                        startAdornment: (
+                                            <InputAdornment position="start">
+                                                <SearchIcon fontSize="small" />
+                                            </InputAdornment>
+                                        ),
+                                    },
+                                }}
+                                variant="outlined"
                                 label={I18n.t('Search text')}
                                 fullWidth
                             />
@@ -779,23 +824,25 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
                         size="small"
                         fullWidth
                     />
-                    <TextField
-                        variant="standard"
-                        label={I18n.t('Hours')}
-                        type="number"
-                        value={this.state.hours}
-                        onChange={e => this.onFieldChange('hours', e.target.value)}
-                        size="small"
-                        fullWidth
+                    <InstanceFilter
+                        selected={this.state.sources}
+                        load={this.props.loadInstances}
+                        onChange={sources => this.onFieldChange('sources', sources)}
+                    />
+                    <TimeFilter
+                        value={this.state.range}
+                        onlyNew={this.state.onlyNew}
+                        defaultHours={this.props.defaultHours}
+                        onChange={range => this.onFieldChange('range', range)}
                     />
                     <FormControl
-                        variant="standard"
+                        variant="outlined"
                         fullWidth
                         size="small"
                     >
                         <InputLabel>{I18n.t('Level')}</InputLabel>
                         <Select
-                            variant="standard"
+                            variant="outlined"
                             value={this.state.level}
                             label={I18n.t('Level')}
                             onChange={e => this.onFieldChange('level', e.target.value)}
@@ -811,7 +858,7 @@ export default class LogSearchTab extends React.Component<LogSearchTabProps, Log
                         </Select>
                     </FormControl>
                     <TextField
-                        variant="standard"
+                        variant="outlined"
                         label={I18n.t('Max rows')}
                         type="number"
                         value={this.state.maxRows}

@@ -55,6 +55,12 @@ export interface SearchLogsOptions {
     searchText?: string;
     /** Number of recent hours to search. */
     hours?: number;
+    /** End of a relative window, in hours before the server clock. */
+    endHours?: number;
+    /** Inclusive fixed interval in Unix milliseconds, independent of hours. */
+    fromMs?: number;
+    toMs?: number;
+    sources?: string[];
     /** Log level filter. */
     level?: LevelFilter;
     /** Maximum number of returned rows. */
@@ -116,6 +122,7 @@ export interface FileDiagnostic {
     rejectedFormat: number;
     rejectedTime: number;
     rejectedLevel: number;
+    rejectedSource: number;
     rejectedText: number;
 }
 
@@ -131,6 +138,10 @@ export interface LogsearchConfig {
 export interface SearchLogsMessage {
     searchText?: unknown;
     hours?: unknown;
+    endHours?: unknown;
+    fromMs?: unknown;
+    toMs?: unknown;
+    sources?: unknown;
     level?: unknown;
     maxRows?: unknown;
     activeOnly?: unknown;

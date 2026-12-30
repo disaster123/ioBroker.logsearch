@@ -32,5 +32,22 @@
     "Only new entries": "Solo entradas nuevas",
     "Export .txt": "Exportar .txt",
     "Download the displayed log rows as a text file": "Descargar las filas mostradas como archivo de texto",
-    "Starting from now requires an updated logsearch adapter. Please restart the adapter.": "La función «Desde ahora» requiere un adaptador logsearch actualizado. Reinicie el adaptador."
+    "Starting from now requires an updated logsearch adapter. Please restart the adapter.": "La función «Desde ahora» requiere un adaptador logsearch actualizado. Reinicie el adaptador.",
+    "Instances": "Instancias",
+    "Find instance": "Buscar instancia",
+    "All": "Todas",
+    "Clear selection": "Borrar selección",
+    "Time range": "Intervalo",
+    "Last X hours": "Últimas X horas",
+    "Relative": "Relativo",
+    "Date & time": "Fecha y hora",
+    "Last %s h": "Últimas %s h",
+    "%s h to %s h ago": "Hace %s h a %s h",
+    "From": "Desde",
+    "To": "Hasta",
+    "From (hours ago)": "Desde (hace horas)",
+    "To (hours ago)": "Hasta (hace horas)",
+    "Invalid time range": "Intervalo no válido",
+    "Apply": "Aplicar",
+    "Cancel": "Cancelar"
 }

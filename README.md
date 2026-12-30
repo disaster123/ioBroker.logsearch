@@ -4,7 +4,7 @@
 
 [![Test and Release](https://github.com/disaster123/ioBroker.logsearch/actions/workflows/test-and-release.yml/badge.svg)](https://github.com/disaster123/ioBroker.logsearch/actions/workflows/test-and-release.yml)
 
-Search ioBroker log files directly in the Admin interface by time range, level, and text.
+Search ioBroker log files directly in the Admin interface by time range, instance, level, and text.
 
 ## Features
 
@@ -13,7 +13,7 @@ Search ioBroker log files directly in the Admin interface by time range, level, 
 - Transparently reads gzip-compressed historical logs.
 - Filters by a case-insensitive text fragment and the levels `error`, `warn`, `info`, `debug`, or `silly`.
 - Limits the result count and clearly indicates truncated results.
-- Refreshes the active log every five seconds while the browser tab is visible; pauses updates in the background.
+- Refreshes the active log every five seconds during live searches while the browser tab is visible; pauses updates in the background.
 - Catches up incrementally when the tab or connection resumes, rebuilding the filtered result if log rotation invalidates the cursor.
 - Keeps duplicate physical log lines as separate results.
 - Toggles the **From now** view to show only new matching entries or return to log history.
@@ -73,9 +73,13 @@ ignored when it does not exist, so existing instances also profit from the detec
 ## Usage
 
 1. Open the **Log Search** tab in ioBroker Admin.
-2. Enter an optional text fragment and choose the time range, level, and row limit.
+2. Enter an optional text fragment and choose the instances, time range, level, and row limit.
 3. Select **Search**. Changing a filter automatically starts a new search after a short delay.
-4. Leave the tab open to receive new matching entries automatically.
+4. Leave the tab open to receive new matching entries automatically for ranges ending now.
+
+**Instances** lists configured adapter instances. Select one or more exact sources, or leave the selection empty for all sources. To search an old log for a removed instance, type its full name (for example `matter.1`) and select it. The adapter applies all filters before the row limit.
+
+**Time range** offers three modes. Choose **Last X hours** for recent entries, **Relative** for a range such as 8 to 6 hours ago, or **Date & time** for a fixed interval in the browser's local time, including the entire end minute. Select **Apply** to run the search. Fixed intervals and relative ranges ending in the past pause live updates. Select **Search** to recalculate a relative range using the adapter clock. **From now** temporarily overrides the selected range until switched off.
 
 Results are ordered newest first and show timestamp, level, source, and message. **Clear filter** clears the text filter.
 
@@ -141,6 +145,10 @@ Wait for the generated build commit, then create an annotated `v<version>` tag o
     Placeholder for the next version (at the beginning of the line):
     ### **WORK IN PROGRESS**
 -->
+
+### **WORK IN PROGRESS**
+
+- (@disaster123) Filter log entries by instance and relative or fixed time range.
 
 ### 1.0.3 (2026-11-07)
 

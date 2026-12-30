@@ -32,5 +32,22 @@
     "Only new entries": "仅显示新条目",
     "Export .txt": "导出 .txt",
     "Download the displayed log rows as a text file": "将显示的日志行下载为文本文件",
-    "Starting from now requires an updated logsearch adapter. Please restart the adapter.": "“从现在开始”功能需要更新后的 logsearch 适配器。请重启适配器。"
+    "Starting from now requires an updated logsearch adapter. Please restart the adapter.": "“从现在开始”功能需要更新后的 logsearch 适配器。请重启适配器。",
+    "Instances": "实例",
+    "Find instance": "搜索实例",
+    "All": "全部",
+    "Clear selection": "清除选择",
+    "Time range": "时间范围",
+    "Last X hours": "最近 X 小时",
+    "Relative": "相对时间",
+    "Date & time": "日期和时间",
+    "Last %s h": "最近 %s 小时",
+    "%s h to %s h ago": "%s 小时前至 %s 小时前",
+    "From": "从",
+    "To": "到",
+    "From (hours ago)": "从（小时前）",
+    "To (hours ago)": "到（小时前）",
+    "Invalid time range": "时间范围无效",
+    "Apply": "应用",
+    "Cancel": "取消"
 }

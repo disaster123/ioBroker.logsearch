@@ -72,6 +72,11 @@ export default class App extends GenericApp<GenericAppProps, AppState> {
         Object.assign(this.state, { alive: false, logInfo: null } satisfies Partial<AppState>);
     }
 
+    private loadInstances = async (): Promise<string[]> => {
+        const instances = await this.socket.getAdapterInstances(undefined, true);
+        return instances.map(instance => instance._id.replace(/^system\.adapter\./, '')).sort();
+    };
+
     private get aliveId(): string {
         return `system.adapter.${ADAPTER_NAME}.${this.instance}.alive`;
     }
@@ -140,6 +145,7 @@ export default class App extends GenericApp<GenericAppProps, AppState> {
                     defaultMaxRows={Number(this.state.native.defaultMaxRows) || 500}
                     socketReady={this.state.connected && this.state.alive}
                     alive={this.state.alive}
+                    loadInstances={this.loadInstances}
                     sendTo={this.sendTo}
                     logInfo={this.state.logInfo}
                 />
