@@ -25,6 +25,7 @@ function createFileDiagnostic(name) {
         rejectedFormat: 0,
         rejectedTime: 0,
         rejectedLevel: 0,
+        rejectedSource: 0,
         rejectedText: 0,
     };
 }
@@ -67,7 +68,7 @@ function getFileDayRange(name, datedRe) {
     }
     const [, y, m, d] = match;
     const start = new Date(Number(y), Number(m) - 1, Number(d), 0, 0, 0, 0).getTime();
-    return { start, end: start + 24 * 60 * 60 * 1000 - 1, dateKey: `${y}-${m}-${d}` };
+    return { start, end: new Date(Number(y), Number(m) - 1, Number(d) + 1).getTime() - 1, dateKey: `${y}-${m}-${d}` };
 }
 /**
  * Determine the current active, non-gzipped ioBroker log file.
@@ -138,8 +139,12 @@ function matchingTimestamp(parsed, context, fileDiagnostic, addUnparsedSample, o
     }
     fileDiagnostic.parsed += 1;
     const tsMillis = getRowTime(parsed);
-    if (Number.isNaN(tsMillis) || tsMillis < context.minTs || tsMillis > context.nowTs) {
+    if (Number.isNaN(tsMillis) || tsMillis < context.minTs || tsMillis > context.maxTs) {
         fileDiagnostic.rejectedTime += 1;
+        return null;
+    }
+    if (context.sources.size && !context.sources.has(parsed.source)) {
+        fileDiagnostic.rejectedSource += 1;
         return null;
     }
     if (context.effectiveLevel !== 'all' && parsed.level !== context.effectiveLevel) {
@@ -191,7 +196,7 @@ async function streamLogLines(filePath, isGzip, startOffset, onLine, endOffset) 
  */
 async function searchLogs(options) {
     const startedAt = Date.now();
-    const { location, searchText = '', hours = 6, level = 'all', maxRows = 500, activeOnly = false, recoverRotation = false, startNow = false, since, cursor, now, debugLog, } = options;
+    const { location, searchText = '', hours = 6, endHours = 0, fromMs, toMs, sources = [], level = 'all', maxRows = 500, activeOnly = false, recoverRotation = false, startNow = false, since, cursor, now, debugLog, } = options;
     const logDirectory = location?.directory;
     if (!logDirectory || typeof logDirectory !== 'string') {
         return { ok: false, error: 'Invalid logDirectory' };
@@ -207,7 +212,29 @@ async function searchLogs(options) {
     const searchNeedle = String(searchText || '').toLowerCase();
     const providedNowTs = now === undefined ? Number.NaN : now instanceof Date ? now.getTime() : new Date(now).getTime();
     const nowTs = Number.isNaN(providedNowTs) ? Date.now() : providedNowTs;
-    const minTs = Math.max(nowTs - normalizedHours * 60 * 60 * 1000, since === undefined ? -Infinity : since + 1);
+    if (!Array.isArray(sources) || sources.some(source => typeof source !== 'string' || !source.trim())) {
+        return { ok: false, error: 'Invalid log sources' };
+    }
+    if (!Number.isSafeInteger(endHours) || endHours < 0 || endHours >= normalizedHours) {
+        return { ok: false, error: 'Invalid relative time range' };
+    }
+    let minTs = nowTs - normalizedHours * 3_600_000;
+    let maxTs = nowTs - endHours * 3_600_000;
+    if (fromMs !== undefined || toMs !== undefined) {
+        if (fromMs === undefined ||
+            toMs === undefined ||
+            !Number.isSafeInteger(fromMs) ||
+            !Number.isSafeInteger(toMs) ||
+            fromMs > toMs ||
+            endHours !== 0) {
+            return { ok: false, error: 'Invalid fixed time range' };
+        }
+        minTs = fromMs;
+        maxTs = Math.min(nowTs, toMs);
+    }
+    if (since !== undefined) {
+        minTs = Math.max(minTs, since + 1);
+    }
     const scanLimit = normalizedMaxRows + 1;
     const datedRe = (0, logDirectory_1.getDatedLogFileRegExp)(location);
     const activeLogName = (0, logDirectory_1.getActiveLogFileName)(location);
@@ -238,7 +265,7 @@ async function searchLogs(options) {
         debug(`Log search start: dir=${logDirectory}, prefix=${location.prefix}, ext=${location.extension}, source=${location.source}, hours=${normalizedHours}, level=${effectiveLevel}, includeGzip=${effectiveIncludeGzip}, activeOnly=${!!activeOnly}, maxRows=${normalizedMaxRows}`);
         debug(`Log search files: found=${diagnostics.filesFound}, selected=${diagnostics.filesSelected}, skipped_name=${diagnostics.filesSkippedName}, skipped_time=${diagnostics.filesSkippedTime}`);
         for (const stat of diagnostics.fileStats) {
-            debug(`Log search file: name=${stat.name}, lines=${stat.lines}, parsed=${stat.parsed}, matched=${stat.matched}, rejected_format=${stat.rejectedFormat}, rejected_time=${stat.rejectedTime}, rejected_level=${stat.rejectedLevel}, rejected_text=${stat.rejectedText}`);
+            debug(`Log search file: name=${stat.name}, lines=${stat.lines}, parsed=${stat.parsed}, matched=${stat.matched}, rejected_format=${stat.rejectedFormat}, rejected_time=${stat.rejectedTime}, rejected_level=${stat.rejectedLevel}, rejected_source=${stat.rejectedSource}, rejected_text=${stat.rejectedText}`);
         }
         for (const sample of diagnostics.unparsedSamples) {
             debug(`Log search sample unparsed: ${sample}`);
@@ -275,7 +302,7 @@ async function searchLogs(options) {
         };
     }
     let responseCursor = since === undefined ? null : createCursor('', null);
-    const context = { minTs, nowTs, effectiveLevel, searchNeedle };
+    const context = { minTs, maxTs, sources: new Set(sources), effectiveLevel, searchNeedle };
     const rows = [];
     let nextOrder = 0;
     const compare = (a, b) => a.timestamp - b.timestamp || b.order - a.order;
@@ -410,7 +437,7 @@ async function searchLogs(options) {
             if (!effectiveIncludeGzip && entry.name.endsWith('.gz')) {
                 continue;
             }
-            const overlapsWindow = range.end >= minTs && range.start <= nowTs;
+            const overlapsWindow = range.end >= minTs && range.start <= maxTs;
             if (!overlapsWindow) {
                 diagnostics.filesSkippedTime += 1;
                 continue;
