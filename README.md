@@ -146,9 +146,13 @@ Wait for the generated build commit, then create an annotated `v<version>` tag o
     ### **WORK IN PROGRESS**
 -->
 
-### **WORK IN PROGRESS**
+### 1.1.0 (2026-12-30)
 
-- (@disaster123) Filter log entries by instance and relative or fixed time range.
+- (@disaster123) Filter log entries by one or more exact instance names and combine them with text and level filters (#100).
+- (@disaster123) Search a relative time range or a fixed interval with start and end dates and times (#99).
+- (@disaster123) Pause live updates in hidden tabs and catch up when the tab becomes visible again (#103).
+- (@disaster123) Reduce CPU usage when selecting the newest matches from large logs (#103).
+- (@disaster123) Update Admin UI and development dependencies.
 
 ### 1.0.3 (2026-11-07)
 
