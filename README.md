@@ -214,6 +214,6 @@ Older entries will be archived in [CHANGELOG_OLD.md](CHANGELOG_OLD.md).
 
 MIT License
 
-Copyright (c) 2026 Disaster123 <stefan-iobroker@prie.be>
+Copyright (c) 2026-2027 Disaster123 <stefan-iobroker@prie.be>
 
 See [LICENSE](LICENSE) for the full license text.
